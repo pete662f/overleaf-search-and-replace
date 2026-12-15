@@ -21,6 +21,7 @@
   const TAG = '[Overleaf Replace]'
   const MAX_SHOWN_PER_FILE = 200
   const OPEN_TIMEOUT_MS = 20000
+  const SAVE_TIMEOUT_MS = 30000
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -131,11 +132,87 @@
     return out
   }
 
+  const editorManager = () => findReactContext(v => typeof v.openDocWithId === 'function')
+
+  /**
+   * Overleaf's object for the open file (its live copy and the link to the
+   * server). While a new file is loading it still points at the previous one.
+   */
+  function openDocument() {
+    return findReactContext(v => 'currentDocument' in v && 'currentDocumentId' in v)
+      ?.currentDocument
+  }
+
+  /** Thrown when Overleaf's editor has broken and the page needs a refresh. */
+  class EditorBroken extends Error {}
+
+  /** True when Overleaf shows "Sorry, something went wrong… refresh the page" instead of the editor. */
+  function editorBroken() {
+    const view = storeGet('editor.view')
+    if (view?.dom && !view.dom.isConnected && !document.querySelector('.cm-editor')) return true
+    for (const el of document.querySelectorAll('[role="alert"], .alert, .notification')) {
+      const text = el.textContent || ''
+      if (/something went wrong/i.test(text) && /refresh/i.test(text)) return true
+    }
+    return false
+  }
+
+  function assertEditorWorks() {
+    if (editorBroken()) throw new EditorBroken('Overleaf’s editor stopped working.')
+  }
+
+  /**
+   * Waits until the file is fully loaded: Overleaf has joined it, nothing is
+   * still loading, and the editor text has stopped changing for a moment.
+   */
+  async function waitUntilSettled(docId, deadline) {
+    let lastDoc = null
+    let stableSince = 0
+    while (Date.now() < deadline) {
+      await sleep(50)
+      assertEditorWorks()
+      if (currentDocId() !== docId) throw new Error('A different file was opened.')
+      const container = openDocument()
+      if (container && (container.doc_id !== docId || container.joined === false)) continue
+      if (editorManager()?.isLoading) continue
+      const doc = currentView()?.state.doc
+      if (!doc) continue
+      if (doc !== lastDoc) {
+        lastDoc = doc
+        stableSince = Date.now()
+      } else if (Date.now() - stableSince >= 250) {
+        return
+      }
+    }
+    throw new Error('Timed out opening the file.')
+  }
+
+  /** Waits until Overleaf has sent every edit in the open file to its server. */
+  async function waitUntilSaved(docId) {
+    const deadline = Date.now() + SAVE_TIMEOUT_MS
+    await sleep(100)
+    while (Date.now() < deadline) {
+      assertEditorWorks()
+      const container = openDocument()
+      if (!container || container.doc_id !== docId || typeof container.hasBufferedOps !== 'function') {
+        // Can't see Overleaf's save state: fall back to a pause like a person would take.
+        await sleep(1500)
+        return
+      }
+      if (!container.hasBufferedOps()) return
+      await sleep(100)
+    }
+    throw new Error('Overleaf did not finish saving it in time.')
+  }
+
   /** Opens a file in the editor and resolves with the editor view once its text has loaded. */
   async function openDoc(docId) {
+    assertEditorWorks()
+    const deadline = Date.now() + OPEN_TIMEOUT_MS
     const view = currentView()
     if (currentDocId() === docId && view && (!tracker.hooked || tracker.docId === docId)) {
-      return view
+      await waitUntilSettled(docId, deadline)
+      return currentView()
     }
 
     const startGen = tracker.gen
@@ -146,16 +223,16 @@
     window.addEventListener('doc:after-opened', onAfterOpened)
 
     try {
-      const manager = findReactContext(v => typeof v.openDocWithId === 'function')
+      const manager = editorManager()
       if (manager) {
         Promise.resolve(manager.openDocWithId(docId)).catch(() => {})
       } else {
         window.dispatchEvent(new CustomEvent('entity:opened', { detail: docId }))
       }
 
-      const deadline = Date.now() + OPEN_TIMEOUT_MS
       while (Date.now() < deadline) {
         await sleep(50)
+        assertEditorWorks()
         if (currentDocId() !== docId) continue
         if (tracker.hooked) {
           if (tracker.gen > startGen && tracker.docId === docId) break
@@ -166,7 +243,7 @@
         }
       }
       if (currentDocId() !== docId) throw new Error('Timed out opening the file.')
-      await sleep(80)
+      await waitUntilSettled(docId, deadline)
       const v = currentView()
       if (!v) throw new Error('The editor is not available.')
       return v
@@ -656,6 +733,7 @@
     const changedFiles = []
     const skipped = []
     const failed = []
+    let notReached = []
 
     try {
       for (let i = 0; i < targets.length; i++) {
@@ -686,13 +764,23 @@
           })
           replaced += changes.length
           changedFiles.push(file.doc.path)
+          // Let Overleaf save this file before switching away: switching files
+          // while edits are still being sent can break Overleaf's editor.
+          setMessage(`Saving ${file.doc.path} (${i + 1}/${targets.length})…`)
+          await waitUntilSaved(file.doc.id)
         } catch (e) {
           console.error(TAG, file.doc.path, e)
+          if (e instanceof EditorBroken || editorBroken()) {
+            // Don't touch more files: the page needs a refresh first.
+            notReached = targets.slice(i + 1).map(f => f.doc.path)
+            if (!changedFiles.includes(file.doc.path)) notReached.unshift(file.doc.path)
+            break
+          }
           failed.push(`${file.doc.path} (${e.message})`)
         }
       }
 
-      if (originalDocId && currentDocId() !== originalDocId) {
+      if (!notReached.length && originalDocId && currentDocId() !== originalDocId) {
         try {
           await openDoc(originalDocId)
         } catch {
@@ -726,6 +814,17 @@
     }
     if (failed.length) {
       parts.push(h('div', { class: 'olsr-msg olsr-msg-error' }, `Failed: ${failed.join('; ')}`))
+    }
+    if (notReached.length) {
+      parts.push(
+        h(
+          'div',
+          { class: 'olsr-msg olsr-msg-error' },
+          `Overleaf’s editor stopped working, so the replace was stopped. Refresh the page, then press Replace… again to finish: ${notReached.join(', ')}.`
+        )
+      )
+      ui.body.replaceChildren(...parts)
+      return
     }
     ui.body.replaceChildren(...parts)
 
