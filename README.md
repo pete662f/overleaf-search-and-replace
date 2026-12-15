@@ -10,10 +10,43 @@ It puts a "Replace with…" box under the search box in Overleaf's **Search** pa
 
 ## Install
 
-1. Open `chrome://extensions` in Chrome (or Edge/Brave).
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the `extension` folder in this project.
+1. Download the zip from the
+   [latest release](https://github.com/pete662f/overleaf-search-and-replace/releases/latest)
+   and unzip it.
+2. Open `chrome://extensions` in Chrome (or Edge/Brave) and turn on
+   **Developer mode** (top right).
+3. Click **Load unpacked** and choose the unzipped folder. Keep that folder:
+   Chrome loads the extension from it.
 4. Reload any open Overleaf project tab.
+
+Chrome only allows one-click installs from the Chrome Web Store; until the
+extension is listed there, the steps above are the way to install it.
+
+## Releasing
+
+Bump `"version"` in `extension/manifest.json` and merge to `main`. GitHub Actions
+then zips the `extension` folder and publishes a release `v<version>` with the zip
+attached. Every push and pull request also builds the zip as a workflow artifact.
+
+### Chrome Web Store (optional)
+
+The same workflow can upload and publish each new version to the Chrome Web Store.
+It stays switched off until these repository secrets exist:
+
+| Secret | What it is |
+| --- | --- |
+| `CWS_EXTENSION_ID` | The extension's ID, shown after the first manual upload |
+| `CWS_PUBLISHER_ID` | Your publisher ID from the developer dashboard |
+| `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` | Google OAuth credentials for the Chrome Web Store API ([how to get them](https://github.com/fregante/chrome-webstore-upload-keys)) |
+
+The very first upload has to be done by hand in the
+[developer dashboard](https://chrome.google.com/webstore/devconsole) (a one-time
+US$5 registration fee applies); after that, releases go to the store automatically.
+
+## Developing
+
+Load the `extension` folder itself with **Load unpacked**, edit, then press the
+reload button on the extension's card in `chrome://extensions` and reload Overleaf.
 
 ## Use
 
