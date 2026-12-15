@@ -601,6 +601,28 @@
     return { bytes: await pdf.save(), unplaced }
   }
 
+  /**
+   * Downloads the compiled PDF. Uses the browser's default credentials mode:
+   * Overleaf's PDF server allows the request, but refuses it (CORS) when
+   * cookies are forced with credentials: 'include'. Falls back to the
+   * overleaf.com download link.
+   */
+  async function fetchPdf(ctx) {
+    const urls = [ctx.pdfFile?.pdfUrl, ctx.pdfFile?.pdfDownloadUrl, ctx.pdfDownloadUrl].filter(Boolean)
+    let lastError = null
+    for (const url of [...new Set(urls)]) {
+      try {
+        const res = await fetch(url)
+        if (res.ok) return await res.arrayBuffer()
+        lastError = new Error(`HTTP ${res.status}`)
+      } catch (e) {
+        lastError = e
+      }
+      console.warn(TAG, 'PDF download failed, trying next link', lastError)
+    }
+    throw new Error(`Couldn't download the PDF (${lastError?.message || 'no PDF link'}).`)
+  }
+
   function saveFile(bytes, name) {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
     const a = document.createElement('a')
@@ -650,9 +672,7 @@
       const ctx = await ensureCompiled(toast)
 
       toast('Downloading the PDF…')
-      const res = await fetch(ctx.pdfFile.pdfUrl, { credentials: 'include' })
-      if (!res.ok) throw new Error(`Couldn't download the PDF (HTTP ${res.status}).`)
-      const pdf = await window.PDFLib.PDFDocument.load(await res.arrayBuffer(), {
+      const pdf = await window.PDFLib.PDFDocument.load(await fetchPdf(ctx), {
         updateMetadata: false,
       })
 
