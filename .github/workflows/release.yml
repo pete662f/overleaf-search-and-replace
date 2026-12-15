@@ -34,7 +34,7 @@ jobs:
 
       - name: Check the extension
         run: |
-          node --check extension/src/replace.js
+          for f in extension/src/*.js; do node --check "$f"; done
           node -e '
             const fs = require("fs")
             const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"))

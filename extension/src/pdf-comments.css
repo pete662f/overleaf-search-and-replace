@@ -1,0 +1,43 @@
+/* Overleaf: download the PDF with review comments */
+
+.olpc-button.olpc-busy {
+  cursor: progress;
+}
+
+.olpc-button.olpc-busy .olpc-icon {
+  animation: olpc-pulse 1s ease-in-out infinite;
+}
+
+@keyframes olpc-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.olpc-toast {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 10000;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #fff;
+  background: #1b222c;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  overflow-wrap: anywhere;
+}
+
+.olpc-toast[hidden] {
+  display: none;
+}
+
+.olpc-toast[data-kind='ok'] {
+  background: #1e6b3c;
+}
+
+.olpc-toast[data-kind='error'] {
+  background: #8f2424;
+}
