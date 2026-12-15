@@ -638,22 +638,46 @@
   // UI
   // ---------------------------------------------------------------------------
 
-  let toastEl = null
+  let toastUi = null
   let toastTimer = null
 
+  function materialIcon(name, cls = '') {
+    const el = document.createElement('span')
+    el.className = `material-symbols ${cls}`
+    el.setAttribute('aria-hidden', 'true')
+    el.setAttribute('translate', 'no')
+    el.textContent = name
+    return el
+  }
+
+  const TOAST_ICONS = { info: 'info', ok: 'check_circle', error: 'error' }
+
   function toast(text, kind = 'info', sticky = true) {
-    if (!toastEl) {
-      toastEl = document.createElement('div')
-      toastEl.className = 'olpc-toast'
-      toastEl.setAttribute('role', 'status')
-      toastEl.setAttribute('aria-live', 'polite')
-      document.body.append(toastEl)
+    if (!toastUi) {
+      const el = document.createElement('div')
+      el.className = 'olpc-toast'
+      const icon = materialIcon('info', 'olpc-toast-icon')
+      const message = document.createElement('div')
+      message.className = 'olpc-toast-text'
+      message.setAttribute('role', 'status')
+      const close = document.createElement('button')
+      close.type = 'button'
+      close.className = 'olpc-toast-close'
+      close.setAttribute('aria-label', 'Close message')
+      close.append(materialIcon('close'))
+      close.addEventListener('click', () => (el.hidden = true))
+      el.append(icon, message, close)
+      document.body.append(el)
+      toastUi = { el, icon, message, close }
     }
     clearTimeout(toastTimer)
-    toastEl.textContent = text
-    toastEl.dataset.kind = kind
-    toastEl.hidden = false
-    if (!sticky) toastTimer = setTimeout(() => (toastEl.hidden = true), 8000)
+    toastUi.message.textContent = text
+    toastUi.icon.textContent = TOAST_ICONS[kind]
+    toastUi.el.dataset.kind = kind
+    toastUi.el.hidden = false
+    // Progress can't be closed, but the button keeps its space so the text doesn't re-wrap.
+    toastUi.close.style.visibility = sticky ? 'hidden' : 'visible'
+    if (!sticky) toastTimer = setTimeout(() => (toastUi.el.hidden = true), 8000)
   }
 
   let running = false
@@ -666,7 +690,7 @@
     }
     running = true
     button?.classList.add('olpc-busy')
-    if (button) button.disabled = true
+    button?.setAttribute('aria-disabled', 'true')
     try {
       await flushProject()
       const ctx = await ensureCompiled(toast)
@@ -696,43 +720,47 @@
       toast(`Couldn't make the PDF: ${e.message}`, 'error', false)
     } finally {
       running = false
-      if (button) {
-        button.disabled = false
-        button.classList.remove('olpc-busy')
-      }
+      button?.removeAttribute('aria-disabled')
+      button?.classList.remove('olpc-busy')
     }
   }
 
   function makeButton(template) {
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = template?.className || 'btn btn-ghost'
+    button.className = template.className
+    button.classList.remove('disabled') // Overleaf's button is disabled until there is a PDF; ours compiles first
     button.classList.add('olpc-button')
     button.title = 'Download PDF with review comments'
     button.setAttribute('aria-label', 'Download PDF with review comments')
     const content = document.createElement('span')
     content.className = 'button-content'
-    const icon = document.createElement('span')
-    icon.className = 'material-symbols olpc-icon'
-    icon.setAttribute('aria-hidden', 'true')
-    icon.textContent = 'rate_review'
-    content.append(icon)
+    content.append(materialIcon('rate_review', 'olpc-icon'))
     button.append(content)
     button.addEventListener('click', () => exportWithComments(button))
     return button
   }
 
-  /** Puts the button right after Overleaf's "Download PDF" button in the PDF toolbar. */
+  /**
+   * Keeps the button right after Overleaf's "Download PDF" button in the PDF toolbar.
+   * Overleaf takes its button away while the logs are open and then puts it back,
+   * so ours is hidden and moved along with it.
+   */
   function mount() {
-    if (document.querySelector('.olpc-button')) return
+    const existing = document.querySelector('.olpc-button')
     const download =
       document.querySelector('.pdf-toolbar a[aria-label*="Download" i]') ||
       document.querySelector('.pdf-toolbar button[aria-label*="Download" i]') ||
       document.querySelector('.toolbar-pdf a[aria-label*="Download" i]') ||
       document.querySelector('a[aria-label="Download PDF"], button[aria-label="Download PDF"]')
-    if (!download) return
+    if (!download) {
+      if (existing) existing.hidden = true
+      return
+    }
     const anchor = download.closest('.toolbar-pdf-left > *, .pdf-toolbar > *') || download
-    anchor.after(makeButton(download))
+    const button = existing || makeButton(download)
+    button.hidden = false
+    if (anchor.nextElementSibling !== button) anchor.after(button)
   }
 
   function start() {

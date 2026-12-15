@@ -57,9 +57,12 @@ reload button on the extension's card in `chrome://extensions` and reload Overle
 
 1. Open the Search panel and type what to find.
 2. Type the new text in **Replace with…** and press **Replace…** (or Enter).
-3. A preview lists every match in every file, showing the old text crossed out and
-   the new text next to it. Untick a file or a single match to leave it alone.
-4. Press **Replace N matches in M files**.
+3. A preview takes the place of the search results and lists every match in every
+   file, showing the old text crossed out and the new text next to it. Untick a file
+   or a single match to leave it alone. If you change the search or the new text,
+   press **Update preview**.
+4. Press **Replace N matches** at the bottom of the panel, or **Cancel** (or Esc) to
+   go back to the search results.
 
 The extension opens each file in the editor in turn, makes the change there, and
 returns to the file you were on. Because the edits go through the normal editor:
