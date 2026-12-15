@@ -2,9 +2,14 @@
 
 # Overleaf Search & Replace
 
-A Chrome extension that adds **replace** to Overleaf's project-wide search.
+A Chrome extension for Overleaf that adds:
 
-It puts a "Replace with…" box under the search box in Overleaf's **Search** panel
+- **Replace across all files** to Overleaf's project search.
+- **Download PDF with comments**: the compiled PDF with the Review panel's comments
+  attached as PDF comments, ready for review in Adobe Acrobat, Preview, Edge and
+  other PDF readers.
+
+The replace feature puts a "Replace with…" box under the search box in Overleaf's **Search** panel
 (the magnifying glass in the left rail). It uses the same search text and the same
 `Aa` (match case), `[.*]` (regular expression) and `W` (whole word) toggles.
 
@@ -48,7 +53,7 @@ US$5 registration fee applies); after that, releases go to the store automatical
 Load the `extension` folder itself with **Load unpacked**, edit, then press the
 reload button on the extension's card in `chrome://extensions` and reload Overleaf.
 
-## Use
+## Replace across all files
 
 1. Open the Search panel and type what to find.
 2. Type the new text in **Replace with…** and press **Replace…** (or Enter).
@@ -75,6 +80,28 @@ replace, `\n` and `\t` mean newline and tab and `\\` means one backslash, so to
 write `\gls` in regex mode type `\\gls`. With `[.*]` off, the replacement is
 inserted exactly as typed.
 
+## Download PDF with comments
+
+In the PDF preview's toolbar, next to the download button, there is a
+speech-bubble button (**Download PDF with review comments**). It:
+
+1. recompiles first if the project changed since the last compile,
+2. takes every open (unresolved) comment thread from the Review panel,
+3. finds where each comment's text is in the PDF and highlights exactly those
+   words, with the whole thread (names, dates, replies and the file and line it
+   came from) as the highlight's note,
+4. downloads `<project name> (with comments).pdf`.
+
+If the exact words can't be matched (for example the comment covers a
+`\cite{…}` that shows up as "[3]"), the whole line is highlighted. A comment on a
+figure becomes a note icon at that spot. Comments that can't be found in the PDF
+at all (for example in the preamble) become notes in the top-left corner of page 1,
+marked "Not found in the PDF". Resolved comments are left out.
+
+Exact-word highlights use the text of the PDF preview, so keep the PDF preview
+open in Overleaf when you press the button; without it, comments are highlighted
+line by line.
+
 ## How it works
 
 `extension/src/replace.js` runs in the Overleaf page and uses the hooks Overleaf
@@ -83,6 +110,12 @@ provides for browser extensions (`window.overleaf.unstable.store` and the
 function. Overleaf marks these as unstable, so an Overleaf update could break the
 extension; if the replace box stops appearing or files fail to open, that is the
 likely cause.
+
+`extension/src/pdf-comments.js` reads comments from Overleaf's `/threads` and
+`/ranges` endpoints, finds their place with Overleaf's SyncTeX lookup (the one
+behind "go to location in PDF"), and writes standard PDF highlight and note
+annotations with [pdf-lib](https://pdf-lib.js.org) (MIT, bundled in
+`extension/vendor`).
 
 Only text files (`.tex`, `.bib`, `.md`, …) are searched; images and other uploaded
 files are skipped. Works on overleaf.com.
