@@ -1,5 +1,13 @@
 /* Overleaf: download the PDF with review comments */
 
+.olpc-button[hidden] {
+  display: none !important; /* Overleaf's button classes set display */
+}
+
+.btn.olpc-button {
+  border: 0;
+}
+
 .olpc-button.olpc-busy {
   cursor: progress;
 }
@@ -14,19 +22,29 @@
   }
 }
 
+/* Same place and look as Overleaf's own toasts. The width is fixed, so it
+   stays put while the progress text changes. */
 .olpc-toast {
+  --olpc-bg: var(--notification-bg-info, #eff3fb);
+  --olpc-border: var(--notification-border-info, #c3d0e3);
+  --olpc-icon: var(--notification-icon-info, #366cbf);
+
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  bottom: 12px;
+  left: 50%;
   z-index: 10000;
-  max-width: min(420px, calc(100vw - 32px));
-  padding: 10px 14px;
-  border-radius: 8px;
+  display: flex;
+  gap: 12px;
+  width: min(380px, calc(100vw - 24px));
+  padding: 12px 16px;
+  border: 1px solid var(--olpc-border);
+  border-radius: var(--border-radius-base, 4px);
+  box-shadow: 0 2px 12px rgba(30, 37, 48, 0.2);
   font-size: 0.875rem;
-  line-height: 1.4;
-  color: #fff;
-  background: #1b222c;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  line-height: 20px;
+  color: var(--notification-content-primary, #1b222c);
+  background: var(--olpc-bg);
+  transform: translateX(-50%);
   overflow-wrap: anywhere;
 }
 
@@ -35,9 +53,34 @@
 }
 
 .olpc-toast[data-kind='ok'] {
-  background: #1e6b3c;
+  --olpc-bg: var(--notification-bg-success, #ebf6ea);
+  --olpc-border: var(--notification-border-success, #b8dbc0);
+  --olpc-icon: var(--notification-icon-success, #138a07);
 }
 
 .olpc-toast[data-kind='error'] {
-  background: #8f2424;
+  --olpc-bg: var(--notification-bg-error, #f9f1f1);
+  --olpc-border: var(--notification-border-error, #f5beba);
+  --olpc-icon: var(--notification-icon-error, #b83a33);
+}
+
+.olpc-toast-icon {
+  flex: none;
+  color: var(--olpc-icon);
+}
+
+.olpc-toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.olpc-toast-close {
+  flex: none;
+  align-self: flex-start;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
 }

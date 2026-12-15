@@ -20,6 +20,7 @@
 
   const TAG = '[Overleaf Replace]'
   const MAX_SHOWN_PER_FILE = 200
+  const MAX_OPEN_MATCHES = 300
   const OPEN_TIMEOUT_MS = 20000
   const SAVE_TIMEOUT_MS = 30000
 
@@ -381,9 +382,13 @@
     }
   }
 
+  let rerunning = false
+
   function rerunOverleafSearch() {
     const button = panelEl()?.querySelector('form[role="search"] button[type="submit"]')
+    rerunning = true
     button?.click()
+    rerunning = false
   }
 
   // ---------------------------------------------------------------------------
@@ -409,9 +414,16 @@
   const state = {
     busy: false,
     preview: null, // { opts, files: [{ doc, text, matches, checked: boolean[] }] }
+    view: null, // what the panel shows, see replace.css: null | 'status' | 'note' | 'preview'
+    hint: false, // the status line is only about the current input: typing clears it
   }
 
   let ui = null
+
+  const icon = (name, cls = '') =>
+    h('span', { class: `material-symbols ${cls}`, 'aria-hidden': 'true', translate: 'no' }, name)
+
+  const ICONS = { ok: 'check_circle', warn: 'warning', error: 'error' }
 
   function buildUi() {
     const input = h('input', {
@@ -425,71 +437,159 @@
         if (e.key === 'Enter') {
           e.preventDefault()
           onPreview()
-        } else if (e.key === 'Escape' && state.preview) {
-          e.preventDefault()
-          clearPreview()
+        } else {
+          onEscape(e)
         }
       },
-      oninput: () => invalidatePreview(),
+      oninput: () => onOptionsChanged(),
     })
     const previewBtn = h(
       'button',
       { class: 'btn btn-secondary btn-sm olsr-preview-btn', type: 'button', onclick: () => onPreview() },
       'Replace…'
     )
-    const body = h('div', { class: 'olsr-body', 'aria-live': 'polite' })
     const root = h(
       'div',
       { class: 'olsr', role: 'group', 'aria-label': 'Replace in all project files' },
-      h('div', { class: 'olsr-row' }, h('div', { class: 'olsr-col' }, input), previewBtn),
-      body
+      input,
+      previewBtn
     )
-    return { root, input, previewBtn, body }
+
+    const statusIcon = h('span', { class: 'olsr-status-icon' })
+    const statusText = h('span', { class: 'olsr-status-text', role: 'status' })
+    const closeBtn = h(
+      'button',
+      { class: 'olsr-close', type: 'button', 'aria-label': 'Close message', onclick: () => close() },
+      icon('close')
+    )
+    const status = h('div', { class: 'olsr-status' }, statusIcon, statusText, closeBtn)
+    const notices = h('div', { role: 'status' })
+    const list = h('div', { class: 'olsr-files' })
+    const cancelBtn = h(
+      'button',
+      { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => close() },
+      'Cancel'
+    )
+    const applyBtn = h('button', {
+      class: 'btn btn-primary btn-sm olsr-apply',
+      type: 'button',
+      onclick: () => (isStale() ? onPreview() : onApply()),
+    })
+    const pane = h(
+      'div',
+      { class: 'olsr-pane', role: 'group', 'aria-label': 'Replace preview', onkeydown: onEscape },
+      status,
+      notices,
+      list,
+      h('div', { class: 'olsr-footer' }, cancelBtn, applyBtn)
+    )
+    return {
+      root, input, previewBtn, pane, status, statusIcon, statusText, closeBtn, notices, list,
+      cancelBtn, applyBtn,
+    }
   }
 
   function mount() {
     const formWrap = document.querySelector('.full-project-search-form')
     if (!formWrap) return
-    if (ui && formWrap.contains(ui.root)) return
+    const panel = formWrap.closest('.full-project-search') || formWrap.parentElement
+    if (ui && formWrap.contains(ui.root) && panel.contains(ui.pane)) return
     if (!ui) ui = buildUi()
-    formWrap.append(ui.root)
 
-    // Any change to the search text or the Aa / [.*] / W toggles makes an open preview stale.
+    // Directly under the search box, above the Aa / [.*] / W toggles that apply to both.
+    const modifiers = formWrap.querySelector('.full-project-search-modifiers')
+    if (modifiers) modifiers.before(ui.root)
+    else formWrap.append(ui.root)
+
+    // Where Overleaf shows its result count and results.
+    const counts = panel.querySelector(':scope > .match-counts')
+    if (counts) counts.after(ui.pane)
+    else panel.append(ui.pane)
+
     if (!formWrap.dataset.olsrWatched) {
       formWrap.dataset.olsrWatched = '1'
-      formWrap.addEventListener('input', e => {
-        if (!ui.root.contains(e.target)) invalidatePreview()
-      })
-      formWrap.addEventListener('change', e => {
-        if (!ui.root.contains(e.target)) invalidatePreview()
+      // Any change to the search text or the Aa / [.*] / W toggles makes an open preview out of date.
+      for (const type of ['input', 'change']) {
+        formWrap.addEventListener(type, e => {
+          if (!ui.root.contains(e.target)) onOptionsChanged()
+        })
+      }
+      // A new Overleaf search: show its results.
+      formWrap.addEventListener('submit', () => {
+        if (!rerunning && !state.busy) close(false)
       })
     }
-    renderBody()
+    setView(state.view)
+    refresh()
   }
 
-  function invalidatePreview() {
-    if (state.busy || !state.preview) return
+  function setView(view) {
+    state.view = view
+    const panel = ui?.pane.parentElement
+    if (!panel) return
+    if (view) panel.dataset.olsr = view
+    else delete panel.dataset.olsr
+  }
+
+  /** Back to Overleaf's own results. */
+  function close(focus = true) {
+    if (state.busy || !state.view) return
     state.preview = null
-    setMessage('Search or replacement changed. Press Replace… to preview again.')
+    state.hint = false
+    setView(null)
+    ui.list.replaceChildren()
+    ui.notices.replaceChildren()
+    if (focus) ui.input.focus()
   }
 
-  function clearPreview() {
+  function onEscape(e) {
+    if (e.key !== 'Escape' || !state.view) return
+    // Overleaf closes the whole search panel on Escape: only close the preview.
+    e.preventDefault()
+    e.stopPropagation()
+    close()
+  }
+
+  /** True when the search, the toggles or the replacement no longer match the preview. */
+  function isStale() {
+    if (!state.preview) return false
+    const { opts } = state.preview
+    const now = readSearchOptions(ui.input.value)
+    return Object.keys(now).some(k => now[k] !== opts[k])
+  }
+
+  function onOptionsChanged() {
     if (state.busy) return
-    state.preview = null
-    renderBody()
+    if (state.preview) {
+      ui.notices.replaceChildren()
+      refresh()
+    } else if (state.hint) {
+      close(false)
+    }
   }
 
+  /** kind: 'info' | 'progress' | 'ok' | 'warn' | 'error' */
   function setMessage(text, kind = 'info') {
     if (!ui) return
-    ui.body.replaceChildren(h('div', { class: `olsr-msg olsr-msg-${kind}` }, text))
+    ui.status.dataset.kind = kind
+    ui.statusText.textContent = text
+    ui.statusText.title = kind === 'progress' ? text : ''
+    ui.statusIcon.replaceChildren(...(ICONS[kind] ? [icon(ICONS[kind])] : []))
+    ui.statusIcon.hidden = !ICONS[kind]
+    // The preview has its own Cancel button.
+    ui.closeBtn.hidden = kind === 'progress' || !!state.preview
   }
 
+  const notice = (kind, text) => h('div', { class: 'olsr-notice', 'data-kind': kind }, text)
+
+  /** busy: false | 'preview' (reading files) | 'apply' (editing files) */
   function setBusy(busy) {
     state.busy = busy
     if (!ui) return
-    ui.previewBtn.disabled = busy
-    ui.input.disabled = busy
-    ui.root.classList.toggle('olsr-busy', busy)
+    // Read-only rather than disabled, so the box keeps the cursor and its look.
+    ui.input.readOnly = !!busy
+    ui.previewBtn.setAttribute('aria-disabled', String(!!busy))
+    refresh()
   }
 
   function lineInfo(text, from, to) {
@@ -501,40 +601,34 @@
     return { line, lineStart, lineEnd }
   }
 
-  function snippet(text, match) {
-    const { line, lineStart, lineEnd } = lineInfo(text, match.from, match.to)
-    const CONTEXT = 30
-    const beforeStart = Math.max(lineStart, match.from - CONTEXT)
-    const afterEnd = Math.min(match.to + CONTEXT, Math.max(lineEnd, match.to))
-    const before = (beforeStart > lineStart ? '…' : '') + text.slice(beforeStart, match.from)
-    const after = text.slice(match.to, afterEnd).split('\n')[0] + (afterEnd < lineEnd ? '…' : '')
+  /** Line number and text of one match. lineWidth lines the texts of a file up. */
+  function snippet({ line, lineStart, lineEnd }, text, match, lineWidth) {
+    // Start a few words before the match, like Overleaf's own results.
+    let before = text.slice(lineStart, match.from).trimStart().slice(-100)
+    while (before.length > 10) {
+      const shorter = before.replace(/^\S+\s+/, '')
+      if (shorter === before) break
+      before = shorter
+    }
+    if (before.length > 14) before = `…${before.slice(-14)}`
+    const after = text.slice(match.to, Math.max(lineEnd, match.to)).split('\n')[0].slice(0, 100)
     const show = s => s.replace(/\n/g, '⏎').replace(/\t/g, '→')
-    return h(
-      'span',
-      { class: 'olsr-snippet' },
-      h('span', { class: 'olsr-line' }, String(line)),
+    // One line per match, unless that would hide part of what is being replaced.
+    const long = match.text.length + match.insert.length > 24
+    return [
+      h('span', { class: 'olsr-line', style: `min-width: ${lineWidth}ch` }, String(line)),
       h(
         'span',
-        { class: 'olsr-text' },
+        {
+          class: `olsr-text${long ? ' olsr-text-long' : ''}`,
+          title: `${match.text} → ${match.insert || '(removed)'}`,
+        },
         show(before),
         h('del', {}, show(match.text)),
         match.insert ? h('ins', {}, show(match.insert)) : null,
-        show(after)
-      )
-    )
-  }
-
-  function countSelected(preview) {
-    let matches = 0
-    let files = 0
-    for (const f of preview.files) {
-      const n = f.checked.filter(Boolean).length
-      if (n) {
-        matches += n
-        files++
-      }
-    }
-    return { matches, files }
+        show(long ? after.slice(0, 30) : after)
+      ),
+    ]
   }
 
   function plural(n, word) {
@@ -542,15 +636,29 @@
     return `${n} ${n === 1 ? word : many}`
   }
 
-  /** Updates counts, file checkboxes and the Replace button without rebuilding the list. */
-  function refreshCounts() {
+  /** Updates counts, checkboxes, buttons and the status line without rebuilding the list. */
+  function refresh() {
     const preview = state.preview
-    if (!preview?.applyBtn) return
-    const { matches, files } = countSelected(preview)
-    preview.applyBtn.disabled = matches === 0
-    preview.applyBtn.textContent = matches
-      ? `Replace ${plural(matches, 'match')} in ${plural(files, 'file')}`
-      : 'Nothing selected'
+    if (!ui || !preview) return
+    const stale = !state.busy && isStale()
+    const matches = preview.files.reduce((n, f) => n + f.checked.filter(Boolean).length, 0)
+
+    ui.list.inert = !!state.busy || stale
+    ui.cancelBtn.disabled = !!state.busy
+    ui.applyBtn.disabled = !!state.busy || (!stale && matches === 0)
+    if (state.busy === 'apply') ui.applyBtn.textContent = 'Replacing…'
+    else if (stale) ui.applyBtn.textContent = 'Update preview'
+    else ui.applyBtn.textContent = matches ? `Replace ${plural(matches, 'match')}` : 'Nothing selected'
+
+    if (!state.busy) {
+      const total = preview.files.reduce((n, f) => n + f.matches.length, 0)
+      setMessage(
+        stale
+          ? 'Search or replacement changed'
+          : `${plural(total, 'match')} in ${plural(preview.files.length, 'file')}`
+      )
+    }
+
     for (const file of preview.files) {
       const selected = file.checked.filter(Boolean).length
       file.box.checked = selected > 0
@@ -560,33 +668,11 @@
     }
   }
 
-  function renderBody() {
-    if (!ui) return
-    const preview = state.preview
-    if (!preview) {
-      ui.body.replaceChildren()
-      return
-    }
-    if (!preview.files.length) {
-      setMessage('No matches in any file.')
-      return
-    }
-
-    const total = preview.files.reduce((n, f) => n + f.matches.length, 0)
-
-    preview.applyBtn = h(
-      'button',
-      { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => onApply() },
-      'Replace'
-    )
-    const cancelBtn = h(
-      'button',
-      { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => clearPreview() },
-      'Cancel'
-    )
-
-    const list = h('div', { class: 'olsr-files' })
-    for (const file of preview.files) {
+  /** Builds the list of files and matches for a new preview. */
+  function renderPreview() {
+    const { files } = state.preview
+    const list = []
+    for (const file of files) {
       file.box = h('input', {
         type: 'checkbox',
         class: 'form-check-input',
@@ -594,10 +680,12 @@
         onclick: e => e.stopPropagation(),
         onchange: () => {
           file.checked.fill(file.box.checked)
-          refreshCounts()
+          refresh()
         },
       })
-      file.countEl = h('span', { class: 'olsr-count' })
+      const digits = String(file.matches.length).length
+      // Wide enough for "12/12", so ticking doesn't change its size.
+      file.countEl = h('span', { class: 'olsr-count', style: `min-width: ${digits * 2 + 0.75}ch` })
 
       const details = h(
         'details',
@@ -605,9 +693,11 @@
         h(
           'summary',
           {},
+          icon('keyboard_arrow_right', 'olsr-arrow'),
           // A label stops the checkbox click from also opening/closing the file.
           h('label', { class: 'olsr-file-check', onclick: e => e.stopPropagation() }, file.box),
-          h('span', { class: 'olsr-path', title: file.doc.path }, file.doc.path),
+          // <bdi>: the path is cut off at the start with direction: rtl, but still reads left to right.
+          h('span', { class: 'olsr-path', title: file.doc.path }, h('bdi', {}, file.doc.path)),
           file.countEl
         )
       )
@@ -615,21 +705,27 @@
         file.open = details.open
       })
 
-      file.matchBoxes = file.matches.slice(0, MAX_SHOWN_PER_FILE).map((match, i) => {
+      const shown = file.matches.slice(0, MAX_SHOWN_PER_FILE)
+      const lines = shown.map(match => lineInfo(file.text, match.from, match.to))
+      const lineWidth = Math.max(...lines.map(l => String(l.line).length))
+      const rows = h('div', { class: 'olsr-matches' })
+      file.matchBoxes = shown.map((match, i) => {
         const box = h('input', {
           type: 'checkbox',
           class: 'form-check-input',
           'aria-label': 'Replace this match',
           onchange: () => {
             file.checked[i] = box.checked
-            refreshCounts()
+            refresh()
           },
         })
-        details.append(h('label', { class: 'olsr-match' }, box, snippet(file.text, match)))
+        rows.append(
+          h('label', { class: 'olsr-match' }, box, snippet(lines[i], file.text, match, lineWidth))
+        )
         return box
       })
       if (file.matches.length > MAX_SHOWN_PER_FILE) {
-        details.append(
+        rows.append(
           h(
             'div',
             { class: 'olsr-more' },
@@ -637,19 +733,10 @@
           )
         )
       }
-      list.append(details)
+      details.append(rows)
+      list.push(details)
     }
-
-    ui.body.replaceChildren(
-      h(
-        'div',
-        { class: 'olsr-summary' },
-        `${plural(total, 'match')} in ${plural(preview.files.length, 'file')}. Untick anything you want to keep.`
-      ),
-      h('div', { class: 'olsr-actions' }, preview.applyBtn, cancelBtn),
-      list
-    )
-    refreshCounts()
+    ui.list.replaceChildren(...list)
   }
 
   // ---------------------------------------------------------------------------
@@ -659,8 +746,15 @@
   async function onPreview() {
     if (state.busy) return
     const opts = readSearchOptions(ui.input.value)
+    const previous = state.preview
+    ui.notices.replaceChildren()
+    // An open preview stays where it is (dimmed) until the new one is ready;
+    // otherwise only the count line above Overleaf's results changes.
+    state.hint = true
+    setView(previous ? 'preview' : 'status')
     if (!opts.query) {
-      setMessage('Type what to search for in the search box above first.', 'warn')
+      setMessage('Type what to search for first.', 'warn')
+      searchInput()?.focus()
       return
     }
     try {
@@ -670,8 +764,10 @@
       return
     }
 
-    setBusy(true)
-    setMessage('Looking through all files…')
+    const sameSearch = !!previous && !isStale()
+    setBusy('preview')
+    setMessage('Looking through all files…', 'progress')
+    let problem = null
     try {
       const docs = listDocs()
       await flushProject()
@@ -691,43 +787,63 @@
               doc.id === openId && view ? view.state.doc.toString() : await downloadDoc(doc.id)
             const matches = findMatches(text, opts)
             if (matches.length) {
-              files.push({ doc, text, matches, checked: matches.map(() => true), open: false })
+              const before = previous?.files.find(f => f.doc.id === doc.id)
+              // Pressing Replace… twice shouldn't tick matches again that were unticked.
+              const keep = sameSearch && before?.text === text
+              files.push({
+                doc,
+                text,
+                matches,
+                checked: keep ? before.checked : matches.map(() => true),
+                open: before?.open,
+              })
             }
           } catch (e) {
             failed.push(doc.path)
             console.warn(TAG, 'could not read', doc.path, e)
           }
           done++
-          setMessage(`Looking through all files… ${done}/${docs.length}`)
+          setMessage(`Looking through all files… ${done}/${docs.length}`, 'progress')
         }
       }
       await Promise.all([worker(), worker(), worker(), worker()])
 
       files.sort((a, b) => a.doc.path.localeCompare(b.doc.path))
-      if (files.length <= 3) files.forEach(f => (f.open = true))
-      state.preview = { opts, files }
-      renderBody()
+      // Open like Overleaf's own results, unless there are too many to scroll past.
+      const total = files.reduce((n, f) => n + f.matches.length, 0)
+      for (const f of files) f.open ??= total <= MAX_OPEN_MATCHES
+      const scrollTop = sameSearch ? ui.list.scrollTop : 0
+      state.preview = files.length ? { opts, files } : null
+      if (state.preview) {
+        renderPreview()
+        setView('preview')
+        ui.list.scrollTop = scrollTop
+      } else {
+        ui.list.replaceChildren()
+        setView('note')
+      }
       if (failed.length) {
-        ui.body.prepend(
-          h('div', { class: 'olsr-msg olsr-msg-warn' }, `Couldn't read: ${failed.join(', ')}`)
-        )
+        ui.notices.replaceChildren(notice('warn', `Couldn't read: ${failed.join(', ')}`))
       }
     } catch (e) {
       console.error(TAG, e)
-      setMessage(`Something went wrong: ${e.message}`, 'error')
+      problem = e
     } finally {
       setBusy(false)
     }
+    if (problem) setMessage(`Couldn't search the project: ${problem.message}`, 'error')
+    else if (!state.preview) setMessage('No matches in any file.')
   }
 
   async function onApply() {
     const preview = state.preview
-    if (state.busy || !preview) return
+    if (state.busy || !preview || isStale()) return
 
     const targets = preview.files.filter(f => f.checked.some(Boolean))
     if (!targets.length) return
 
-    setBusy(true)
+    setBusy('apply')
+    ui.notices.replaceChildren()
     const originalDocId = currentDocId()
     let replaced = 0
     const changedFiles = []
@@ -738,7 +854,7 @@
     try {
       for (let i = 0; i < targets.length; i++) {
         const file = targets[i]
-        setMessage(`Replacing in ${file.doc.path} (${i + 1}/${targets.length})…`)
+        setMessage(`${i + 1}/${targets.length} Replacing in ${file.doc.path}`, 'progress')
         try {
           const view = await openDoc(file.doc.id)
           if (currentDocId() !== file.doc.id) throw new Error('Could not open the file.')
@@ -766,7 +882,7 @@
           changedFiles.push(file.doc.path)
           // Let Overleaf save this file before switching away: switching files
           // while edits are still being sent can break Overleaf's editor.
-          setMessage(`Saving ${file.doc.path} (${i + 1}/${targets.length})…`)
+          setMessage(`${i + 1}/${targets.length} Saving ${file.doc.path}`, 'progress')
           await waitUntilSaved(file.doc.id)
         } catch (e) {
           console.error(TAG, file.doc.path, e)
@@ -792,44 +908,46 @@
       setBusy(false)
     }
 
-    const parts = [
-      h(
-        'div',
-        { class: `olsr-msg olsr-msg-${replaced ? 'ok' : 'info'}` },
-        replaced
-          ? `Replaced ${plural(replaced, 'match')} in ${plural(changedFiles.length, 'file')}. To undo, open a file and press ${
-              /Mac/i.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z'
-            } (once per file).`
-          : 'Nothing was replaced.'
-      ),
-    ]
+    state.hint = false
+    setView('note')
+    ui.list.replaceChildren()
+    const undo = /Mac/i.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z'
+    if (replaced) {
+      setMessage(
+        `Replaced ${plural(replaced, 'match')} in ${plural(changedFiles.length, 'file')}. To undo, open a file and press ${undo} (once per file).`,
+        'ok'
+      )
+    } else {
+      setMessage('Nothing was replaced.')
+    }
+
+    const notices = []
     if (skipped.length) {
-      parts.push(
-        h(
-          'div',
-          { class: 'olsr-msg olsr-msg-warn' },
+      notices.push(
+        notice(
+          'warn',
           `Skipped because the file changed after the preview: ${skipped.join(', ')}. Press Replace… again.`
         )
       )
     }
-    if (failed.length) {
-      parts.push(h('div', { class: 'olsr-msg olsr-msg-error' }, `Failed: ${failed.join('; ')}`))
-    }
+    if (failed.length) notices.push(notice('error', `Failed: ${failed.join('; ')}`))
     if (notReached.length) {
-      parts.push(
-        h(
-          'div',
-          { class: 'olsr-msg olsr-msg-error' },
+      notices.push(
+        notice(
+          'error',
           `Overleaf’s editor stopped working, so the replace was stopped. Refresh the page, then press Replace… again to finish: ${notReached.join(', ')}.`
         )
       )
-      ui.body.replaceChildren(...parts)
-      return
     }
-    ui.body.replaceChildren(...parts)
+    ui.notices.replaceChildren(...notices)
+    if (notReached.length) return
 
-    // Refresh Overleaf's own result list once the edits have been sent.
-    setTimeout(rerunOverleafSearch, 1500)
+    // Refresh Overleaf's own result list once the edits have been sent, then
+    // show it under the message (until then it still lists the old text).
+    setTimeout(() => {
+      rerunOverleafSearch()
+      if (state.view === 'note' && !state.hint) setView('status')
+    }, 1500)
   }
 
   // ---------------------------------------------------------------------------

@@ -1,83 +1,183 @@
-/* Overleaf Search & Replace — styled to sit inside Overleaf's project search panel
-   and follow its light/dark theme through Bootstrap's CSS variables. */
+/* Overleaf Search & Replace
+ *
+ * The replace box sits inside Overleaf's search form. Everything else (progress,
+ * preview, result) is shown in a pane that takes the place of Overleaf's own
+ * result list, so the form never grows and nothing below it is pushed around.
+ * Spacing and colours come from Overleaf's own variables, so the preview lines
+ * up with the normal search results and follows the light/dark theme.
+ *
+ * The panel's data-olsr attribute says what is showing:
+ *   (none)    Overleaf's results
+ *   "status"  our status line in place of Overleaf's count, above its results
+ *   "note"    only our status line
+ *   "preview" the preview, with the buttons at the bottom
+ */
+
+/* --- Replace box ---------------------------------------------------------- */
 
 .olsr {
-  margin-top: 8px;
-  font-size: var(--font-size-02, 0.875rem);
-}
-
-.olsr-row {
   display: flex;
-  gap: 4px;
   align-items: center;
+  gap: 4px;
+  margin-top: var(--spacing-03, 6px);
 }
 
-.olsr-col {
+.olsr-input {
   flex: 1 1 auto;
+  width: auto;
   min-width: 0;
 }
 
-.olsr-busy {
-  cursor: progress;
+/* Same width for "Search" and "Replace…", so the two text boxes line up. */
+.full-project-search-form .btn {
+  min-width: 5.75rem;
 }
 
-.olsr-body:empty {
+.olsr .btn {
+  flex: none;
+}
+
+/* Overleaf's count line is empty before the first search: keep its height. */
+.full-project-search .match-counts {
+  box-sizing: content-box;
+  min-height: 1.5em;
+}
+
+/* --- Pane ------------------------------------------------------------------ */
+
+.olsr-pane {
+  display: none;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+}
+
+.full-project-search[data-olsr] > .olsr-pane {
+  display: flex;
+}
+
+.full-project-search[data-olsr='preview'] > .olsr-pane {
+  flex: 1 1 0;
+}
+
+.full-project-search[data-olsr] > .match-counts,
+.full-project-search[data-olsr='note'] > .matched-files,
+.full-project-search[data-olsr='preview'] > .matched-files,
+.full-project-search:not([data-olsr='preview']) .olsr-files,
+.full-project-search:not([data-olsr='preview']) .olsr-footer {
   display: none;
 }
 
-.olsr-body {
-  margin-top: 8px;
+/* --- Status line ----------------------------------------------------------- */
+
+.olsr-status {
+  display: flex;
+  flex: none;
+  gap: var(--spacing-02, 4px);
+  min-height: 1.5em;
+  box-sizing: content-box;
+  padding: var(--spacing-03, 6px) var(--spacing-04, 8px);
+  font-size: var(--font-size-01, 0.75rem);
+  line-height: 1.5;
 }
 
-.olsr-msg {
-  padding: 6px 8px;
-  border-radius: 6px;
-  line-height: 1.35;
-  background: var(--bs-tertiary-bg, rgba(127, 127, 127, 0.12));
-  margin-bottom: 6px;
+.olsr-status .material-symbols {
+  flex: none;
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.olsr-status-icon {
+  color: var(--olsr-kind);
+}
+
+.olsr-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.olsr-msg-ok {
-  background: rgba(19, 140, 65, 0.16);
+/* Progress shows file names: one line only, so a long one can't move the list. */
+.olsr-status[data-kind='progress'] .olsr-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.olsr-msg-warn {
-  background: rgba(222, 142, 0, 0.18);
+.olsr-status[data-kind='ok'],
+.olsr-notice[data-kind='ok'] {
+  --olsr-kind: var(--content-positive-themed, #098842);
 }
 
-.olsr-msg-error {
-  background: rgba(200, 40, 40, 0.18);
+.olsr-status[data-kind='warn'],
+.olsr-notice[data-kind='warn'] {
+  --olsr-kind: var(--content-warning-themed, #8f5514);
 }
 
-.olsr-summary {
-  margin-bottom: 6px;
-  opacity: 0.85;
+.olsr-status[data-kind='error'],
+.olsr-notice[data-kind='error'] {
+  --olsr-kind: var(--content-danger-themed, #b83a33);
 }
 
-.olsr-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.olsr-close {
+  flex: none;
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 1px;
+  border: 0;
+  border-radius: var(--border-radius-base, 4px);
+  color: inherit;
+  background: none;
+}
+
+.olsr-close:hover {
+  background: var(--collapsible-file-header-hover-bg, rgba(127, 127, 127, 0.15));
+}
+
+.olsr-notice {
+  flex: none;
+  max-height: 8em;
+  margin: 0 var(--spacing-04, 8px) var(--spacing-04, 8px);
+  padding: 0 0 0 var(--spacing-04, 8px);
+  overflow: auto;
+  border-left: 2px solid var(--olsr-kind);
+  font-size: var(--font-size-01, 0.75rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* --- Preview list: same measurements as Overleaf's results ------------------ */
+
+.olsr-files {
+  container-type: inline-size;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--spacing-02, 4px);
+  font-size: 14px;
+  background: var(--full-project-search-results-bg-color, transparent);
+  transition: opacity 0.15s 0.1s;
+}
+
+.olsr-files[inert] {
+  opacity: 0.5;
+}
+
+.olsr-file {
   margin-bottom: 8px;
 }
 
-.olsr-files {
-  max-height: 50vh;
-  overflow: auto;
-  border: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.3));
-  border-radius: 6px;
-}
-
-.olsr-file + .olsr-file {
-  border-top: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.3));
-}
-
 .olsr-file > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: var(--spacing-04, 8px);
+  padding: var(--spacing-03, 6px) var(--spacing-04, 8px);
+  border-radius: var(--border-radius-base, 4px);
+  font-size: var(--font-size-02, 0.875rem);
+  background: var(--full-project-search-results-bg-color, var(--bs-body-bg));
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -87,24 +187,37 @@
   display: none;
 }
 
-.olsr-file > summary::before {
-  content: '▸';
-  flex: none;
-  width: 0.8em;
-  opacity: 0.7;
+.olsr-file > summary:hover,
+.olsr-match:hover {
+  background: var(--collapsible-file-header-hover-bg, rgba(127, 127, 127, 0.12));
 }
 
-.olsr-file[open] > summary::before {
-  content: '▾';
+.olsr-file > summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--border-active-dark, #3265b2);
+}
+
+.olsr-arrow {
+  flex: none;
+  width: 20px;
+  overflow: hidden;
+}
+
+.olsr-file[open] > summary .olsr-arrow {
+  transform: rotate(90deg);
 }
 
 .olsr-file-check {
   display: inline-flex;
+  flex: none;
   margin: 0;
 }
 
-.olsr .form-check-input {
+.olsr-pane .form-check-input {
   flex: none;
+  float: none;
+  width: 16px;
+  height: 16px;
   margin: 0;
   cursor: pointer;
 }
@@ -121,62 +234,120 @@
 
 .olsr-count {
   flex: none;
+  box-sizing: content-box;
+  padding: var(--spacing-01, 2px) var(--spacing-02, 4px);
+  border-radius: var(--border-radius-base, 4px);
+  color: var(--collapsible-file-header-count-color, inherit);
+  background: var(--collapsible-file-header-count-bg-color, rgba(127, 127, 127, 0.2));
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
+  text-align: right;
+}
+
+.olsr-matches {
+  position: relative;
+  margin-left: var(--spacing-08, 24px);
+}
+
+.olsr-matches::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--spacing-04, 8px) * -1);
+  width: 1px;
+  background: var(--full-project-search-border-color, rgba(127, 127, 127, 0.3));
 }
 
 .olsr-match {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  padding: 3px 8px 3px 26px;
+  gap: 8px;
   margin: 0;
+  padding: var(--spacing-02, 4px) var(--spacing-04, 8px);
+  border-radius: var(--border-radius-base, 4px);
+  font-family: var(--font-family, ui-monospace, Menlo, monospace);
+  font-size: var(--font-size, 12px);
+  line-height: 18px;
   cursor: pointer;
 }
 
-.olsr-match:hover {
-  background: var(--bs-tertiary-bg, rgba(127, 127, 127, 0.1));
-}
-
 .olsr-match .form-check-input {
-  margin-top: 2px;
-}
-
-.olsr-snippet {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 0.8rem;
-  line-height: 1.4;
+  margin-top: 1px;
 }
 
 .olsr-line {
   flex: none;
-  min-width: 2.2em;
+  color: #aaa;
+  font-variant-numeric: tabular-nums;
   text-align: right;
-  opacity: 0.55;
 }
 
 .olsr-text {
   min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.olsr-text-long {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+/* In a narrow panel one line has no room for both the old and the new text. */
+@container (max-width: 270px) {
+  .olsr-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.olsr-text del,
+.olsr-text ins {
+  border-radius: 4px;
+  color: inherit;
+}
+
 .olsr-text del {
-  text-decoration: line-through;
   background: rgba(220, 53, 69, 0.22);
-  border-radius: 2px;
+  text-decoration: line-through;
 }
 
 .olsr-text ins {
+  background: rgba(25, 135, 84, 0.28);
+  font-weight: bold;
   text-decoration: none;
-  background: rgba(25, 135, 84, 0.25);
-  border-radius: 2px;
+}
+
+/* An unticked match keeps its old text; the new text stays in place, faded. */
+.olsr-match:has(input:not(:checked)) .olsr-text {
+  opacity: 0.5;
 }
 
 .olsr-more {
-  padding: 4px 8px 6px 26px;
+  padding: var(--spacing-02, 4px) var(--spacing-04, 8px);
+  font-size: var(--font-size-01, 0.75rem);
   opacity: 0.7;
+}
+
+/* --- Buttons, always at the bottom of the panel ------------------------------ */
+
+.olsr-footer {
+  display: flex;
+  flex: none;
+  gap: var(--spacing-04, 8px);
+  padding: 8px;
+  border-top: 1px solid var(--full-project-search-border-color, rgba(127, 127, 127, 0.3));
+}
+
+.olsr-footer .btn {
+  flex: none;
+}
+
+/* Fills the row, so a longer or shorter label doesn't move Cancel. */
+.olsr-footer .olsr-apply {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
