@@ -1,0 +1,182 @@
+/* Overleaf Search & Replace — styled to sit inside Overleaf's project search panel
+   and follow its light/dark theme through Bootstrap's CSS variables. */
+
+.olsr {
+  margin-top: 8px;
+  font-size: var(--font-size-02, 0.875rem);
+}
+
+.olsr-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.olsr-col {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.olsr-busy {
+  cursor: progress;
+}
+
+.olsr-body:empty {
+  display: none;
+}
+
+.olsr-body {
+  margin-top: 8px;
+}
+
+.olsr-msg {
+  padding: 6px 8px;
+  border-radius: 6px;
+  line-height: 1.35;
+  background: var(--bs-tertiary-bg, rgba(127, 127, 127, 0.12));
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.olsr-msg-ok {
+  background: rgba(19, 140, 65, 0.16);
+}
+
+.olsr-msg-warn {
+  background: rgba(222, 142, 0, 0.18);
+}
+
+.olsr-msg-error {
+  background: rgba(200, 40, 40, 0.18);
+}
+
+.olsr-summary {
+  margin-bottom: 6px;
+  opacity: 0.85;
+}
+
+.olsr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.olsr-files {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.3));
+  border-radius: 6px;
+}
+
+.olsr-file + .olsr-file {
+  border-top: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.3));
+}
+
+.olsr-file > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.olsr-file > summary::-webkit-details-marker {
+  display: none;
+}
+
+.olsr-file > summary::before {
+  content: '▸';
+  flex: none;
+  width: 0.8em;
+  opacity: 0.7;
+}
+
+.olsr-file[open] > summary::before {
+  content: '▾';
+}
+
+.olsr-file-check {
+  display: inline-flex;
+  margin: 0;
+}
+
+.olsr .form-check-input {
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
+
+.olsr-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* keep the file name visible when the folder path is long */
+  text-align: left;
+}
+
+.olsr-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.olsr-match {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 8px 3px 26px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.olsr-match:hover {
+  background: var(--bs-tertiary-bg, rgba(127, 127, 127, 0.1));
+}
+
+.olsr-match .form-check-input {
+  margin-top: 2px;
+}
+
+.olsr-snippet {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.olsr-line {
+  flex: none;
+  min-width: 2.2em;
+  text-align: right;
+  opacity: 0.55;
+}
+
+.olsr-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.olsr-text del {
+  text-decoration: line-through;
+  background: rgba(220, 53, 69, 0.22);
+  border-radius: 2px;
+}
+
+.olsr-text ins {
+  text-decoration: none;
+  background: rgba(25, 135, 84, 0.25);
+  border-radius: 2px;
+}
+
+.olsr-more {
+  padding: 4px 8px 6px 26px;
+  opacity: 0.7;
+}
